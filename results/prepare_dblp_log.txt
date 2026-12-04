@@ -1,0 +1,15 @@
+  ...10 M lines, authors=898928 titles=795035
+  ...20 M lines, authors=1497121 titles=1617767
+  ...30 M lines, authors=1920826 titles=2435878
+  ...40 M lines, authors=2287117 titles=3253413
+  ...50 M lines, authors=2595620 titles=4067748
+  ...60 M lines, authors=2606251 titles=4093799
+  ...70 M lines, authors=2671003 titles=4217078
+  ...80 M lines, authors=3028996 titles=4967072
+  ...90 M lines, authors=3367855 titles=5711573
+  ...100 M lines, authors=3669075 titles=6463333
+  ...110 M lines, authors=3909749 titles=7200979
+  ...120 M lines, authors=4082792 titles=7839063
+DBLP: read 129147098 lines
+  dblp_authors.txt       strings=4213941  avg_len=14.6  max_len=87
+  dblp_titles.txt        strings=8449634  avg_len=80.0  max_len=1361

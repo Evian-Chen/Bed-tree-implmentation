@@ -5,7 +5,9 @@
 //   bench e4 --data F     更新：逐筆插入 / 刪除吞吐量，以及更新後查詢仍正確
 //   bench e5 --data F     gram 長度 n 的影響
 //   bench e6 --data F     資料量 (scalability)
-//   bench all --data F    全部
+//   bench e7 --data F     top-k 查詢：scan vs Bed vs Bed+，論文走訪順序 vs best-first
+//   bench e8 --data F     all-pairs join：scan vs Bed vs Bed+ (用資料的前 N 筆，--join-sizes 10000,20000,40000)
+//   bench all --data F    e1 ~ e6 (不含 e7、e8)
 // 共同選項： --qcount 200 (每個 tau 的查詢數)  --taus 1,2,3  --seed 7  --limit N (只用前 N 筆資料)
 //            --page 4096  --reps 3 (取最短時間)  --out results (CSV 目錄)
 #include <algorithm>
@@ -327,10 +329,124 @@ static void e6(const Ctx& c, const std::vector<int>& pct) {
     write_csv("e6_scale", rows);
 }
 
+// E7：top-k。每個 query 取該資料的隨機字串做 2 次編輯，比較不同 k。
+static void e7(const Ctx& c) {
+    std::cout << "\n=== E7: top-k queries ===\n";
+    double sec;
+    std::unique_ptr<BedTree> bed(build_tree(c, 4, 0, c.n, &sec, c.data));
+    std::unique_ptr<BedTree> bp(build_tree(c, 4, 64, c.n, &sec, c.data));
+    std::vector<std::string> qs = make_queries(c.data, c.qcount, 2, c.seed);
+    int ks[] = {1, 5, 10, 50};
+    struct M { std::string name; const BedTree* t; bool scan; bool best; };
+    M ms[] = {{"scan", bed.get(), true, false},
+              {"Bed paper-order", bed.get(), false, false},
+              {"Bed best-first", bed.get(), false, true},
+              {"Bed+ paper-order", bp.get(), false, false},
+              {"Bed+ best-first", bp.get(), false, true}};
+    std::cout << std::left << std::setw(5) << "k" << std::setw(18) << "method" << std::right << std::setw(11)
+              << "us/query" << std::setw(10) << "DP/query" << std::setw(10) << "nodes/q" << std::setw(9) << "internal"
+              << std::setw(8) << "leaf" << std::setw(10) << "scanned" << std::setw(10) << "pr_key" << std::setw(10)
+              << "pr_sig" << std::setw(5) << "bad" << "\n";
+    std::ofstream f((g_out + "/e7_topk.csv").c_str());
+    f << "k,method,us_per_query,dp_per_query,nodes_per_query,internal,leaf,entries_scanned,pruned_by_key,pruned_by_sig,mismatch_queries\n";
+    for (size_t ki = 0; ki < 4; ++ki) {
+        size_t k = (size_t)ks[ki];
+        std::vector<std::vector<int> > ref;
+        for (size_t i = 0; i < qs.size(); ++i) {
+            std::vector<DistId> r = bed->scan_topk(qs[i], k);
+            std::vector<int> d;
+            for (size_t j = 0; j < r.size(); ++j) d.push_back(r[j].first);
+            ref.push_back(d);
+        }
+        for (size_t mi = 0; mi < 5; ++mi) {
+            const M& m = ms[mi];
+            double best = 1e30;
+            QueryStats st;
+            std::vector<std::vector<int> > got;
+            for (int rep = 0; rep < c.reps; ++rep) {
+                QueryStats cur;
+                std::vector<std::vector<int> > g2;
+                Timer tm;
+                for (size_t i = 0; i < qs.size(); ++i) {
+                    std::vector<DistId> r = m.scan ? m.t->scan_topk(qs[i], k, &cur) : m.t->topk_query(qs[i], k, &cur, m.best);
+                    std::vector<int> d;
+                    for (size_t j = 0; j < r.size(); ++j) d.push_back(r[j].first);
+                    g2.push_back(d);
+                }
+                double t = tm.seconds();
+                if (t < best) best = t;
+                if (rep == 0) { st = cur; got = g2; }
+            }
+            int bad = 0;
+            for (size_t i = 0; i < qs.size(); ++i) if (got[i] != ref[i]) ++bad;
+            g_total_mismatch += bad;
+            double nq = (double)qs.size();
+            std::cout << std::left << std::setw(5) << k << std::setw(18) << m.name << std::right << std::fixed
+                      << std::setprecision(1) << std::setw(11) << best / nq * 1e6 << std::setw(10) << st.dp_calls / nq
+                      << std::setw(10) << st.nodes() / nq << std::setw(9) << st.internal_visited / nq << std::setw(8)
+                      << st.leaf_visited / nq << std::setw(10) << st.entries_scanned / nq << std::setw(10)
+                      << st.pruned_by_key / nq << std::setw(10) << st.pruned_by_sig / nq << std::setw(5) << bad << "\n";
+            f << k << "," << m.name << "," << best / nq * 1e6 << "," << st.dp_calls / nq << "," << st.nodes() / nq << ","
+              << st.internal_visited / nq << "," << st.leaf_visited / nq << "," << st.entries_scanned / nq << ","
+              << st.pruned_by_key / nq << "," << st.pruned_by_sig / nq << "," << bad << "\n";
+        }
+    }
+    std::cout << "  -> " << g_out << "/e7_topk.csv\n";
+}
+
+// E8：自我 join。用資料的前 N 筆 (join 是 O(N^2) 等級，所以 N 比其他實驗小)。
+static void e8(const Ctx& c, const std::vector<int>& sizes) {
+    std::cout << "\n=== E8: all-pairs self join ===\n";
+    std::cout << std::left << std::setw(9) << "N" << std::setw(5) << "tau" << std::setw(10) << "method" << std::right
+              << std::setw(11) << "time_ms" << std::setw(12) << "node_pairs" << std::setw(12) << "pruned_np"
+              << std::setw(14) << "entry_pairs" << std::setw(12) << "pr_key" << std::setw(12) << "pr_sig" << std::setw(12)
+              << "DP" << std::setw(8) << "pairs" << std::setw(6) << "bad" << "\n";
+    std::ofstream f((g_out + "/e8_join.csv").c_str());
+    f << "N,tau,method,time_ms,node_pairs,pruned_node_pairs,entry_pairs,pruned_by_key,pruned_by_sig,dp_calls,pairs,mismatch\n";
+    for (size_t si = 0; si < sizes.size(); ++si) {
+        std::vector<std::string> sub(c.data.begin(), c.data.begin() + (long)std::min((size_t)sizes[si], c.data.size()));
+        double sec;
+        std::unique_ptr<BedTree> bed(build_tree(c, 4, 0, c.n, &sec, sub));
+        std::unique_ptr<BedTree> bp(build_tree(c, 4, 64, c.n, &sec, sub));
+        for (size_t ti = 0; ti < c.taus.size() && ti < 2; ++ti) {
+            int tau = c.taus[ti];
+            QueryStats ss, sb, sp;
+            Timer t0;
+            std::vector<IdPair> ref = bed->scan_join(*bed, tau, &ss);
+            double ms_scan = t0.seconds() * 1000;
+            Timer t1;
+            std::vector<IdPair> rb = bed->join(*bed, tau, &sb);
+            double ms_bed = t1.seconds() * 1000;
+            Timer t2;
+            std::vector<IdPair> rp = bp->join(*bp, tau, &sp);
+            double ms_bp = t2.seconds() * 1000;
+            struct Line { const char* name; double ms; QueryStats* st; int bad; size_t pairs; };
+            Line ls[] = {{"scan", ms_scan, &ss, 0, ref.size()},
+                         {"Bed", ms_bed, &sb, rb != ref ? 1 : 0, rb.size()},
+                         {"Bed+", ms_bp, &sp, rp != ref ? 1 : 0, rp.size()}};
+            for (int li = 0; li < 3; ++li) {
+                g_total_mismatch += ls[li].bad;
+                const QueryStats& q = *ls[li].st;
+                std::cout << std::left << std::setw(9) << sizes[si] << std::setw(5) << tau << std::setw(10) << ls[li].name
+                          << std::right << std::fixed << std::setprecision(1) << std::setw(11) << ls[li].ms
+                          << std::setw(12) << (q.internal_visited + q.leaf_visited) << std::setw(12) << q.children_pruned
+                          << std::setw(14) << q.entries_scanned << std::setw(12) << q.pruned_by_key << std::setw(12)
+                          << q.pruned_by_sig << std::setw(12) << q.dp_calls << std::setw(8) << ls[li].pairs
+                          << std::setw(6) << ls[li].bad << "\n";
+                f << sizes[si] << "," << tau << "," << ls[li].name << "," << ls[li].ms << ","
+                  << (q.internal_visited + q.leaf_visited) << "," << q.children_pruned << "," << q.entries_scanned << ","
+                  << q.pruned_by_key << "," << q.pruned_by_sig << "," << q.dp_calls << "," << ls[li].pairs << ","
+                  << ls[li].bad << "\n";
+            }
+        }
+    }
+    std::cout << "  -> " << g_out << "/e8_join.csv\n";
+}
+
 int main(int argc, char** argv) {
     Args a(argc, argv);
     if (a.pos.empty() || !a.has("data")) {
-        std::cerr << "usage: bench e1|e2|e3|e4|e5|e6|all --data FILE [--qcount 200] [--taus 1,2,3] [--limit N]\n";
+        std::cerr << "usage: bench e1|e2|e3|e4|e5|e6|e7|e8|all --data FILE [--qcount 200] [--taus 1,2,3] [--limit N]\n";
         return 2;
     }
     Ctx c;
@@ -356,6 +472,8 @@ int main(int argc, char** argv) {
     if (all || w == "e3") e3(c);
     if (all || w == "e4") e4(c);
     if (all || w == "e5") e5(c);
+    if (w == "e7") e7(c);
+    if (w == "e8") e8(c, parse_int_list(a.get("join-sizes", "10000,20000,40000")));
     if (all || w == "e6") { std::vector<int> p; p.push_back(25); p.push_back(50); p.push_back(100); e6(c, p); }
     std::cout << "\nTOTAL queries whose result differed from brute force: " << g_total_mismatch << "\n";
     return g_total_mismatch ? 1 : 0;

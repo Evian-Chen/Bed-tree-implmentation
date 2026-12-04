@@ -122,20 +122,51 @@ PowerShell：
 | `len_skip` | 長度差 > tau 直接略過 |
 | `DP` | 真正跑 DP 驗證的次數 |
 
+#### Top-k 查詢（論文 Algorithm 4）
+
+找出與 query 編輯距離最小的 k 個字串。做法是範圍查詢加一個 max-heap，heap 頂端（第 k 名）的距離就是動態門檻，下界超過門檻的子樹直接剪掉。
+
+```bash
+./build/bedtree_cli --op topk --data data/sample_words.txt --q "M. Stone" --k 3
+./build/bedtree_cli --op topk --data data/sample_words.txt --q recieve --k 4 --best-first
+./build/bedtree_cli --op topk --data data/words_syn.txt --queries data/sample_queries.txt --k 10 --mode bedplus
+```
+
+- 預設用論文的走訪順序（子節點依 key 順序）。`--best-first` 是我加的小變化：每個節點先走下界最小的子節點，門檻較早變小，結果相同。
+- 第 k 名附近若有距離相同的字串，哪一個入選是任意的；所以正確性以「距離序列」與暴力搜尋相同為準。
+- 預設會同時跑 scan / bed / bedplus 並檢查距離序列是否一致。
+
+#### All-pairs join（論文 Algorithm 5）
+
+找出所有編輯距離 ≤ τ 的字串對。依賴 pairwise lower bounding：兩個節點的 key 區間之間的下界 > τ，就把整個節點對剪掉。
+
+```bash
+# 自我 join（只回傳 id1 < id2 的配對）
+./build/bedtree_cli --op join --data data/sample_words.txt --tau 1
+
+# 兩個集合的 join
+./build/bedtree_cli --op join --data data/sample_words.txt --data2 data/sample_queries.txt --tau 2
+```
+
+join 的統計欄位意義不同：`node_pairs` 是展開的節點對數，`pruned_node_pairs` 是被剪掉的節點對數，`entry_pairs` 是葉子內檢查過的 entry 對數。
+
 ### 7. 測試 `test_all`
 
 ```bash
-./build/test_all            # 全部 (約 6 秒，目前 220,000+ 個檢查)
+./build/test_all            # 全部 (約 1.5 分鐘，目前 312,562 個檢查)
 ./build/test_all ed         # 只測編輯距離
 ./build/test_all gram       # n-gram / bucket 向量
 ./build/test_all zorder     # z-order 編碼、解碼、區間界
 ./build/test_all bptree     # B+-tree 對照 std::set 與不變量
 ./build/test_all bounds     # 下界永遠 <= 真實編輯距離
 ./build/test_all bedtree    # Bed-tree / Bed⁺-tree 與暴力搜尋結果完全相同 (含插入刪除後)
+./build/test_all pairbounds # 兩個區間之間 (join 用) 的下界永遠 <= 真實編輯距離
+./build/test_all topk       # top-k 與「全部算編輯距離再排序」的距離序列相同 (兩種走訪順序、含更新後)
+./build/test_all join       # 自我 join / 兩集合 join 與雙迴圈逐對計算完全相同 (含更新後、兩棵高度不同的樹)
 ```
 
-最重要的是 `bounds` 與 `bedtree`：前者驗證所有下界都合法，後者驗證端到端不漏、不多答案，涵蓋多種 (n, L, signature 維度, page 大小, 字串長度) 組合，包括字串很長造成計數飽和的情況。
-我也做過變異測試：故意把下界公式改壞，這兩組測試會大量失敗，所以它們確實有抓錯能力。
+最重要的是 `bounds`、`pairbounds`、`bedtree`、`topk`、`join`：前兩者驗證所有下界都合法，後三者驗證端到端不漏、不多答案，涵蓋多種 (n, L, signature 維度, page 大小, 字串長度) 組合，包括字串很長造成計數飽和的情況。
+我也做過變異測試：故意把下界公式改壞（或把 top-k 的剪枝條件改嚴），相關測試會大量失敗，所以它們確實有抓錯能力。（其中 `pairbounds` 一開始太弱、改壞後仍全過，我已改成用「排序後的窄區間」測試，再驗證改壞後會失敗。）
 
 ### 8. 實驗 `bench`
 
@@ -143,9 +174,11 @@ PowerShell：
 ./build/bench e2 --data data/words_syn.txt --qcount 100 --reps 2      # 主要比較
 ./build/bench all --data data/words_syn.txt --qcount 100 --reps 2     # 全部 (約 8 分鐘)
 ./build/bench e1 --data data/words_syn.txt --limit 50000 --qcount 50  # 小資料快速試跑
+./build/bench e7 --data data/words_syn.txt --qcount 100 --reps 2      # top-k (全部資料約 10–15 分鐘；可加 --limit 縮小)
+./build/bench e8 --data data/words_syn.txt --taus 1,2 --join-sizes 10000,20000,40000   # join
 ```
 
-子命令 `e1`…`e6` 說明見 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。CSV 會寫到 `--out` 指定的資料夾（預設 `results/`，需已存在）。**每個實驗都會對照暴力搜尋檢查結果**，結尾會印 `TOTAL queries whose result differed from brute force`，不是 0 時程式回傳非 0。
+子命令 `e1`…`e8` 說明見 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。CSV 會寫到 `--out` 指定的資料夾（預設 `results/`，需已存在）。**每個實驗都會對照暴力搜尋檢查結果**，結尾會印 `TOTAL queries whose result differed from brute force`，不是 0 時程式回傳非 0。
 
 ## 程式結構
 
@@ -154,7 +187,8 @@ include/EditDistance.h   編輯距離：完整 DP 與帶門檻的 band DP (verif
 include/StringMapper.h   n-gram、64-bit hash、L 維 / S 維 bucket 向量 (src/StringMapper.cpp)
 include/ZOrder.h         z-order 編碼/解碼、key 區間的每維上下界、Eq.(4) 下界
 include/BPlusTree.h      自製 B+-tree：insert / erase / bulk load / 不變量檢查
-include/BedTree.h        BedTree 類別：sig=0 → Bed-tree，sig>0 → Bed+-tree；range_query / scan_query
+include/BedTree.h        BedTree 類別：sig=0 → Bed-tree，sig>0 → Bed+-tree；
+                         range_query / topk_query / join，以及對照用的 scan_query / scan_topk / scan_join
 include/Cli.h            參數解析、讀檔、計時 (工具共用)
 src/tools/*.cpp          各個命令列工具與 bench
 tests/test_all.cpp       單元測試與暴力搜尋對照

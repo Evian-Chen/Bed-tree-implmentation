@@ -34,11 +34,118 @@ static void print_stats(const std::string& name, const QueryStats& s, size_t nq,
               << "  results=" << (double)s.results / nq << "\n";
 }
 
+// ---- top-k 與 join (--op topk / --op join) ----
+static std::vector<int> dists_of(const std::vector<DistId>& v) {
+    std::vector<int> d;
+    for (size_t i = 0; i < v.size(); ++i) d.push_back(v[i].first);
+    return d;
+}
+
+static int run_topk(const Args& a, const std::vector<std::string>& data, const std::vector<std::string>& queries,
+                    const BedConfig& base) {
+    size_t k = (size_t)a.geti("k", 5);
+    bool best_first = a.has("best-first");
+    BedConfig c0 = base; c0.sig = 0;
+    BedConfig c1 = base; c1.sig = a.geti("sig", 64);
+    std::string mode = a.get("mode", "all");
+    struct R { std::string name; BedConfig cfg; bool scan; };
+    std::vector<R> runs;
+    if (mode == "scan" || mode == "all") runs.push_back({"scan", c0, true});
+    if (mode == "bed" || mode == "all") runs.push_back({"bed", c0, false});
+    if (mode == "bedplus" || mode == "all") runs.push_back({"bed+", c1, false});
+    std::cout << "TOP-K  data=" << data.size() << "  queries=" << queries.size() << "  k=" << k
+              << "  traversal=" << (best_first ? "best-first" : "paper (key order)") << "\n";
+    std::vector<std::vector<int> > ref;
+    bool bad = false;
+    for (size_t r = 0; r < runs.size(); ++r) {
+        BedTree t(runs[r].cfg);
+        t.build(data);
+        QueryStats total;
+        std::vector<std::vector<int> > got;
+        std::vector<DistId> last;
+        Timer tm;
+        for (size_t i = 0; i < queries.size(); ++i) {
+            last = runs[r].scan ? t.scan_topk(queries[i], k, &total) : t.topk_query(queries[i], k, &total, best_first);
+            got.push_back(dists_of(last));
+        }
+        double sec = tm.seconds();
+        print_stats(runs[r].name, total, queries.size(), sec);
+        if (r == 0) ref = got; else if (got != ref) { bad = true; std::cout << "  !! distances differ from first run\n"; }
+        if (queries.size() == 1 && r + 1 == runs.size()) {
+            std::cout << "\ntop-" << k << " for \"" << queries[0] << "\":\n";
+            for (size_t i = 0; i < last.size(); ++i)
+                std::cout << "  " << t.str(last[i].second) << "   (ed=" << last[i].first << ")\n";
+        }
+    }
+    if (runs.size() > 1) std::cout << "\ndistance lists identical across modes: " << (bad ? "NO" : "yes") << "\n";
+    return bad ? 1 : 0;
+}
+
+static int run_join(const Args& a, const std::vector<std::string>& data, const BedConfig& base) {
+    int tau = a.geti("tau", 1);
+    bool two = a.has("data2");
+    std::vector<std::string> data2;
+    if (two) data2 = load_lines(a.get("data2"));
+    BedConfig c0 = base; c0.sig = 0;
+    BedConfig c1 = base; c1.sig = a.geti("sig", 64);
+    std::string mode = a.get("mode", "all");
+    struct R { std::string name; BedConfig cfg; bool scan; };
+    std::vector<R> runs;
+    if (mode == "scan" || mode == "all") runs.push_back({"scan", c0, true});
+    if (mode == "bed" || mode == "all") runs.push_back({"bed", c0, false});
+    if (mode == "bedplus" || mode == "all") runs.push_back({"bed+", c1, false});
+    std::cout << "JOIN (" << (two ? "two sets" : "self join") << ")  |D1|=" << data.size();
+    if (two) std::cout << " |D2|=" << data2.size();
+    std::cout << "  tau=" << tau << "\n";
+    std::vector<IdPair> ref;
+    bool bad = false, have_ref = false;
+    for (size_t r = 0; r < runs.size(); ++r) {
+        BedTree t1(runs[r].cfg), t2(runs[r].cfg);
+        t1.build(data);
+        if (two) t2.build(data2);
+        const BedTree& other = two ? t2 : t1;
+        QueryStats st;
+        Timer tm;
+        std::vector<IdPair> res = runs[r].scan ? t1.scan_join(other, tau, &st) : t1.join(other, tau, &st);
+        double sec = tm.seconds();
+        std::cout << "  " << std::left << std::setw(8) << runs[r].name << std::right << " time=" << std::fixed
+                  << std::setprecision(1) << sec * 1000 << "ms  node_pairs(int/leaf)=" << st.internal_visited << "/"
+                  << st.leaf_visited << "  pruned_node_pairs=" << st.children_pruned
+                  << "  entry_pairs=" << st.entries_scanned << "  pruned_key=" << st.pruned_by_key
+                  << "  pruned_sig=" << st.pruned_by_sig << "  len_skip=" << st.len_skipped << "  DP=" << st.dp_calls
+                  << "  pairs=" << res.size() << "\n";
+        if (!have_ref) { ref = res; have_ref = true; } else if (res != ref) { bad = true; std::cout << "  !! pairs differ from first run\n"; }
+        if (r + 1 == runs.size()) {
+            int show = a.geti("show", 10);
+            std::cout << "\nfirst pairs:\n";
+            for (size_t i = 0; i < res.size() && (int)i < show; ++i)
+                std::cout << "  \"" << t1.str(res[i].first) << "\"  ~  \"" << other.str(res[i].second) << "\"\n";
+        }
+    }
+    if (runs.size() > 1) std::cout << "\npair sets identical across modes: " << (bad ? "NO" : "yes") << "\n";
+    return bad ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
     Args a(argc, argv);
-    if (!a.has("data") || (!a.has("q") && !a.has("queries"))) {
-        std::cerr << "usage: bedtree_cli --data F (--q STR | --queries F) --tau T [--mode scan|bed|bedplus] [--compare]\n";
+    const std::string op = a.get("op", "range");
+    if (!a.has("data") || (op != "join" && !a.has("q") && !a.has("queries"))) {
+        std::cerr << "usage:\n"
+                  << "  bedtree_cli --data F (--q STR | --queries F) --tau T [--mode scan|bed|bedplus] [--compare]\n"
+                  << "  bedtree_cli --op topk --data F (--q STR | --queries F) --k K [--best-first]\n"
+                  << "  bedtree_cli --op join --data F [--data2 F2] --tau T\n";
         return 2;
+    }
+    if (op == "topk" || op == "join") {
+        std::vector<std::string> d = load_lines(a.get("data"));
+        BedConfig b;
+        b.n = a.geti("n", 2);
+        b.L = a.geti("L", 4);
+        b.page_bytes = (size_t)a.geti("page", 4096);
+        if (op == "join") return run_join(a, d, b);
+        std::vector<std::string> qs;
+        if (a.has("q")) qs.push_back(a.get("q")); else qs = load_lines(a.get("queries"));
+        return run_topk(a, d, qs, b);
     }
     std::vector<std::string> data = load_lines(a.get("data"));
     std::vector<std::string> queries;
