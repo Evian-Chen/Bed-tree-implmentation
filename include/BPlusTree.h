@@ -55,6 +55,10 @@ public:
 
     static KeyId kid(const Entry& e) { return KeyId(e.key, e.id); }
 
+    // 節點內最小 / 最大的 (key,id)；節點不可為空 (join 需要根節點的區間)
+    static KeyId node_lo(const Node* n) { return min_of(n); }
+    static KeyId node_hi(const Node* n) { return max_of(n); }
+
     // 由已排序 (依 KeyId) 的 entries 一次建好整棵樹；fill 為每個節點的填充率
     void bulk_load(const std::vector<Entry>& sorted, double fill = 0.9) {
         root_.reset(new Node(true));

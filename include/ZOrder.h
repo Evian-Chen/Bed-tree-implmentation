@@ -113,6 +113,21 @@ struct ZOrder {
         uint32_t m = s1 > s2 ? s1 : s2;
         return (int)((m + n - 1) / n);
     }
+
+    // 論文 Property 3 (pairwise lower bounding)：兩個 key 區間之間的下界，join 用。
+    // 區間 1 的每維範圍 [lb1,ub1]、區間 2 的 [lb2,ub2]；兩個範圍不重疊時，間隙就是
+    // 該維計數差的最小值。ub == maxv 同樣視為無上界。
+    // 點 (葉子 entry) 也可用：傳 lb = ub = 解碼後的向量。
+    int pair_lower_bound_ed(const uint32_t* lb1, const uint32_t* ub1, const uint32_t* lb2,
+                            const uint32_t* ub2, int n) const {
+        uint32_t s1 = 0, s2 = 0;
+        for (int d = 0; d < L; ++d) {
+            if (ub2[d] != maxv && lb1[d] > ub2[d]) s1 += lb1[d] - ub2[d];
+            if (ub1[d] != maxv && lb2[d] > ub1[d]) s2 += lb2[d] - ub1[d];
+        }
+        uint32_t m = s1 > s2 ? s1 : s2;
+        return (int)((m + n - 1) / n);
+    }
 };
 
 }  // namespace bed

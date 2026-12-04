@@ -234,9 +234,159 @@ static void test_bedtree() {
     }
 }
 
+// top-k：與「完全不剪枝、逐一算 edit_distance 再排序」的結果比較距離序列。
+// 第 k 名附近若有距離相同者，哪個 id 入選是任意的，所以只比距離，並另外檢查每個回傳項目的距離是真的。
+static bool topk_ok(const BedTree& t, const std::string& q, size_t k, const std::vector<DistId>& got) {
+    std::vector<DistId> all;
+    for (uint32_t i = 0; i < (uint32_t)t.total_ids(); ++i)
+        if (t.alive(i)) all.push_back(DistId(edit_distance(q, t.str(i)), i));
+    std::sort(all.begin(), all.end());
+    size_t want = std::min(k, all.size());
+    if (got.size() != want) return false;
+    std::set<uint32_t> seen;
+    for (size_t i = 0; i < want; ++i) {
+        if (got[i].first != all[i].first) return false;
+        if (!t.alive(got[i].second) || !seen.insert(got[i].second).second) return false;
+        if (edit_distance(q, t.str(got[i].second)) != got[i].first) return false;
+    }
+    return true;
+}
+
+static void test_topk() {
+    std::cout << "[topk] top-k queries == naive full computation (both traversal orders, scan baseline)\n";
+    std::mt19937_64 g(7);
+    struct Case { int n, L, sig, alpha, maxlen, page; };
+    Case cases[] = {{2, 4, 0, 4, 10, 256}, {2, 4, 64, 4, 10, 256}, {3, 8, 32, 5, 12, 256},
+                    {2, 2, 16, 26, 14, 128}, {2, 64, 0, 4, 10, 1024}, {2, 4, 64, 4, 120, 4096}};
+    for (size_t ci = 0; ci < sizeof(cases) / sizeof(cases[0]); ++ci) {
+        const Case& c = cases[ci];
+        std::vector<std::string> data;
+        std::set<std::string> seen;
+        while (data.size() < 1500) { std::string s = rand_str(g, c.maxlen, c.alpha); if (!s.empty() && seen.insert(s).second) data.push_back(s); }
+        BedConfig cfg; cfg.n = c.n; cfg.L = c.L; cfg.sig = c.sig; cfg.page_bytes = (size_t)c.page; cfg.string_bytes = 8;
+        BedTree t(cfg);
+        t.build(std::vector<std::string>(data.begin(), data.begin() + 1000));
+        for (int phase = 0; phase < 2; ++phase) {
+            if (phase == 1) {  // 更新之後再測一次
+                for (size_t i = 1000; i < data.size(); ++i) t.insert(data[i]);
+                for (int i = 0; i < 500; ++i) t.erase((uint32_t)(g() % data.size()));
+            }
+            size_t ks[] = {1, 2, 5, 10, 50, 3000};  // 3000 > 資料量：應回傳全部
+            for (int qi = 0; qi < 12; ++qi) {
+                std::string q = (qi % 2) ? rand_str(g, c.maxlen, c.alpha) : data[g() % data.size()];
+                for (size_t ki = 0; ki < sizeof(ks) / sizeof(ks[0]); ++ki) {
+                    CHECK(topk_ok(t, q, ks[ki], t.topk_query(q, ks[ki], nullptr, false)));
+                    CHECK(topk_ok(t, q, ks[ki], t.topk_query(q, ks[ki], nullptr, true)));
+                    CHECK(topk_ok(t, q, ks[ki], t.scan_topk(q, ks[ki])));
+                }
+            }
+        }
+        CHECK(t.topk_query("abc", 0).empty());
+        std::cout << "  case " << ci << " (n=" << c.n << " L=" << c.L << " sig=" << c.sig << ") done\n";
+    }
+}
+
+// join：與「雙迴圈逐對算 edit_distance」比較 (自我 join 與兩個集合的 join)
+static std::vector<IdPair> naive_join(const BedTree& a, const BedTree& b, int tau, bool self) {
+    std::vector<IdPair> out;
+    for (uint32_t i = 0; i < (uint32_t)a.total_ids(); ++i) {
+        if (!a.alive(i)) continue;
+        for (uint32_t j = self ? i + 1 : 0; j < (uint32_t)b.total_ids(); ++j)
+            if (b.alive(j) && edit_distance(a.str(i), b.str(j)) <= tau) out.push_back(IdPair(i, j));
+    }
+    return out;
+}
+
+static void test_join() {
+    std::cout << "[join] all-pairs join == naive double loop (self join, two-set join, after updates)\n";
+    std::mt19937_64 g(8);
+    struct Case { int n, L, sig, alpha, maxlen, page; };
+    Case cases[] = {{2, 4, 0, 4, 9, 256}, {2, 4, 64, 4, 9, 256}, {3, 8, 32, 5, 10, 256},
+                    {2, 2, 16, 26, 12, 128}, {2, 16, 0, 4, 9, 512}, {2, 4, 64, 3, 90, 4096}};
+    for (size_t ci = 0; ci < sizeof(cases) / sizeof(cases[0]); ++ci) {
+        const Case& c = cases[ci];
+        std::vector<std::string> d1, d2;
+        std::set<std::string> seen;
+        while (d1.size() < 700) { std::string s = rand_str(g, c.maxlen, c.alpha); if (!s.empty() && seen.insert(s).second) d1.push_back(s); }
+        while (d2.size() < 40) d2.push_back(d1[g() % d1.size()]);  // 小集合：樹較矮，也含與 d1 完全相同的字串
+        BedConfig cfg; cfg.n = c.n; cfg.L = c.L; cfg.sig = c.sig; cfg.page_bytes = (size_t)c.page; cfg.string_bytes = 8;
+        BedTree A(cfg), B(cfg);
+        A.build(d1);
+        B.build(d2);
+        for (int phase = 0; phase < 2; ++phase) {
+            if (phase == 1) {
+                for (int i = 0; i < 150; ++i) A.insert(rand_str(g, c.maxlen, c.alpha).append("a"));
+                for (int i = 0; i < 200; ++i) A.erase((uint32_t)(g() % A.total_ids()));
+            }
+            for (int tau = 0; tau <= 2; ++tau) {
+                CHECK(A.join(A, tau) == naive_join(A, A, tau, true));
+                CHECK(A.scan_join(A, tau) == naive_join(A, A, tau, true));
+                CHECK(A.join(B, tau) == naive_join(A, B, tau, false));  // 高度不同的兩棵樹
+                CHECK(B.join(A, tau) == naive_join(B, A, tau, false));
+            }
+        }
+        std::cout << "  case " << ci << " (n=" << c.n << " L=" << c.L << " sig=" << c.sig << ") done\n";
+    }
+    // 配置不同的兩棵樹不能 join
+    BedConfig c1, c2;
+    c2.L = 8;
+    BedTree X(c1), Y(c2);
+    bool threw = false;
+    try { X.join(Y, 1); } catch (const std::invalid_argument&) { threw = true; }
+    CHECK(threw);
+}
+
+// 兩個區間之間的下界永遠 <= 區間內任意兩字串的真實距離。
+// 區間取「依 key 排序後的一小段連續字串」，才夠窄、間隙才不會總是 0。
+static void test_pair_bounds() {
+    std::cout << "[pairbounds] pairwise lower bound never exceeds true edit distance\n";
+    std::mt19937_64 g(9);
+    long nonzero = 0;
+    for (int it = 0; it < 600; ++it) {
+        int n = 2 + (int)(g() % 2);
+        int L = 1 << (g() % 4);
+        int maxlen = (it % 10 == 0) ? 80 : 11;
+        int alpha = 2 + (int)(g() % 5);
+        ZOrder z(L, ZOrder::default_bits(L) > 3 ? 3 : ZOrder::default_bits(L));
+        std::vector<std::string> v;
+        for (int i = 0; i < 60; ++i) v.push_back(rand_str(g, maxlen, alpha));
+        std::vector<std::pair<ZKey, int> > ks;
+        for (int i = 0; i < 60; ++i) ks.push_back(std::make_pair(z.encode(StringMapper::bucket_vector(v[i], n, L)), i));
+        std::sort(ks.begin(), ks.end(), [](const std::pair<ZKey, int>& x, const std::pair<ZKey, int>& y) { return x.first < y.first; });
+        for (int rep = 0; rep < 6; ++rep) {
+            int la_len = 1 + (int)(g() % 6), lb_len = 1 + (int)(g() % 6);
+            int sa = (int)(g() % (uint64_t)(60 - la_len)), sb = (int)(g() % (uint64_t)(60 - lb_len));
+            std::vector<uint32_t> la(L), ua(L), lb(L), ub(L);
+            z.bounds(ks[sa].first, ks[sa + la_len - 1].first, la.data(), ua.data());
+            z.bounds(ks[sb].first, ks[sb + lb_len - 1].first, lb.data(), ub.data());
+            int bound = z.pair_lower_bound_ed(la.data(), ua.data(), lb.data(), ub.data(), n);
+            if (bound > 0) ++nonzero;
+            for (int i = sa; i < sa + la_len; ++i)
+                for (int j = sb; j < sb + lb_len; ++j) {
+                    const std::string& s1 = v[ks[i].second];
+                    const std::string& s2 = v[ks[j].second];
+                    CHECK(bound <= edit_distance(s1, s2));
+                    // signature 配對下界 (S=32)
+                    std::vector<uint32_t> t1, t2, d1;
+                    StringMapper::two_resolution(s1, n, 0, 32, d1, t1);
+                    StringMapper::two_resolution(s2, n, 0, 32, d1, t2);
+                    uint8_t u1[kMaxSig] = {0}, u2[kMaxSig] = {0};
+                    bool ok = true;
+                    for (int d = 0; d < 32; ++d) { if (t1[d] > 255 || t2[d] > 255) ok = false; else { u1[d] = (uint8_t)t1[d]; u2[d] = (uint8_t)t2[d]; } }
+                    if (ok) CHECK(sig_pair_lower_bound(u1, u2, 32, n) <= edit_distance(s1, s2));
+                }
+        }
+    }
+    CHECK(nonzero > 50);  // 確保測試真的有碰到「下界 > 0」的情況，而不是空轉
+    std::cout << "  intervals with non-zero bound: " << nonzero << "\n";
+}
+
 int main(int argc, char** argv) {
     std::string which = argc > 1 ? argv[1] : "all";
     bool all = which == "all";
+    if (all || which == "pairbounds") test_pair_bounds();
+    if (all || which == "topk") test_topk();
+    if (all || which == "join") test_join();
     if (all || which == "ed") test_ed();
     if (all || which == "gram") test_gram();
     if (all || which == "zorder") test_zorder();

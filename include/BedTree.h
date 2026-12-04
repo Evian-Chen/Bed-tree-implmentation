@@ -8,9 +8,13 @@
 #define BED_BEDTREE_H
 
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <cstring>
+#include <queue>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BPlusTree.h"
@@ -75,6 +79,19 @@ inline int sig_lower_bound(const uint32_t* sq, const uint8_t* sv, int S, int n) 
     uint32_t m = s1 > s2 ? s1 : s2;
     return (int)((m + n - 1) / n);
 }
+
+// 兩個 signature 之間的下界 (join 用)
+inline int sig_pair_lower_bound(const uint8_t* a, const uint8_t* b, int S, int n) {
+    uint32_t s1 = 0, s2 = 0;
+    for (int d = 0; d < S; ++d) {
+        if (a[d] > b[d]) s1 += (uint32_t)(a[d] - b[d]); else s2 += (uint32_t)(b[d] - a[d]);
+    }
+    uint32_t m = s1 > s2 ? s1 : s2;
+    return (int)((m + n - 1) / n);
+}
+
+typedef std::pair<int, uint32_t> DistId;     // (編輯距離, 字串 id)
+typedef std::pair<uint32_t, uint32_t> IdPair;  // join 結果 (id1, id2)
 
 class BedTree {
 public:
@@ -160,6 +177,103 @@ public:
         return out;
     }
 
+    // ------------------------------------------------------------------
+    // Top-k 查詢 (論文 Algorithm 4)：用 max-heap 保留目前最好的 k 個，
+    // 並把 heap 頂端的距離當作動態門檻 τ，下界 > τ 的子樹直接剪掉。
+    //   best_first = false : 論文原版，子節點依 key 順序走訪
+    //   best_first = true  : 同一個演算法，但每個節點先走下界最小的子節點
+    //                        (門檻較早變小，是我加的小變化，結果相同)
+    // 回傳 (距離, id)，依 (距離, id) 遞增排序。與 k 個之外距離相同者的取捨是任意的。
+    std::vector<DistId> topk_query(const std::string& q, size_t k, QueryStats* st = nullptr,
+                                   bool best_first = false) const {
+        QueryStats local;
+        QueryStats& S = st ? *st : local;
+        std::vector<DistId> out;
+        if (k == 0 || tree_.size() == 0) return out;
+        Ctx c;
+        c.q = &q;
+        c.tau = 0;
+        StringMapper::two_resolution(q, cfg_.n, cfg_.L, cfg_.sig, c.vq, c.sq);
+        c.lb.resize(cfg_.L);
+        c.ub.resize(cfg_.L);
+        c.pt.resize(cfg_.L);
+        TopK tk;
+        tk.k = k;
+        topk_search(tree_.root(), c, tk, S, best_first);
+        while (!tk.h.empty()) { out.push_back(tk.h.top()); tk.h.pop(); }
+        std::sort(out.begin(), out.end());
+        S.results += out.size();
+        return out;
+    }
+
+    // 對照組：不用索引，逐一計算 (仍用動態門檻與長度預檢)
+    std::vector<DistId> scan_topk(const std::string& q, size_t k, QueryStats* st = nullptr) const {
+        QueryStats local;
+        QueryStats& S = st ? *st : local;
+        std::vector<DistId> out;
+        if (k == 0) return out;
+        TopK tk;
+        tk.k = k;
+        for (size_t i = 0; i < strs_.size(); ++i) {
+            if (!alive_[i]) continue;
+            ++S.entries_scanned;
+            int lim = tk.limit();
+            if (lim < 0) break;
+            if (std::abs((int)strs_[i].size() - (int)q.size()) > lim) { ++S.len_skipped; continue; }
+            int cap = (int)std::max(q.size(), strs_[i].size());
+            int t = std::min(lim, cap);
+            ++S.dp_calls;
+            int d = verify_ed(q, strs_[i], t);
+            if (d <= t) tk.offer(d, (uint32_t)i);
+        }
+        while (!tk.h.empty()) { out.push_back(tk.h.top()); tk.h.pop(); }
+        std::sort(out.begin(), out.end());
+        S.results += out.size();
+        return out;
+    }
+
+    // ------------------------------------------------------------------
+    // All-pairs join (論文 Algorithm 5)：找出 ED(s1, s2) <= tau 的所有字串對。
+    //   other 是 *this 本身 → 自我 join，只回傳 id1 < id2 的配對
+    //   other 是另一棵樹   → 兩個集合的 join，回傳 (this 的 id, other 的 id)
+    // 兩棵樹的 n / L / B / sig 必須相同。依賴 pairwise lower bounding：
+    // 節點對的 key 區間之間的下界 > tau 就整對剪掉。
+    // 統計欄位在 join 中的意義：internal_visited / leaf_visited 是「節點對」數，
+    // entries_scanned 是葉子內檢查過的 entry 對數。
+    std::vector<IdPair> join(const BedTree& other, int tau, QueryStats* st = nullptr) const {
+        if (other.cfg_.n != cfg_.n || other.cfg_.L != cfg_.L || other.cfg_.B != cfg_.B ||
+            other.cfg_.sig != cfg_.sig)
+            throw std::invalid_argument("join: both trees need the same n/L/B/sig");
+        QueryStats local;
+        QueryStats& S = st ? *st : local;
+        std::vector<IdPair> out;
+        if (tree_.size() == 0 || other.tree_.size() == 0) return out;
+        join_rec(tree_.root(), other, other.tree_.root(), tau, &other == this, out, S);
+        std::sort(out.begin(), out.end());
+        S.results += out.size();
+        return out;
+    }
+
+    // 對照組：雙迴圈逐對驗證 (長度預檢 + DP)
+    std::vector<IdPair> scan_join(const BedTree& other, int tau, QueryStats* st = nullptr) const {
+        QueryStats local;
+        QueryStats& S = st ? *st : local;
+        bool self = (&other == this);
+        std::vector<IdPair> out;
+        for (size_t i = 0; i < strs_.size(); ++i) {
+            if (!alive_[i]) continue;
+            for (size_t j = self ? i + 1 : 0; j < other.strs_.size(); ++j) {
+                if (!other.alive_[j]) continue;
+                ++S.entries_scanned;
+                if (std::abs((int)strs_[i].size() - (int)other.strs_[j].size()) > tau) { ++S.len_skipped; continue; }
+                ++S.dp_calls;
+                if (verify_ed(strs_[i], other.strs_[j], tau) <= tau) out.push_back(IdPair((uint32_t)i, (uint32_t)j));
+            }
+        }
+        S.results += out.size();
+        return out;
+    }
+
     StorageInfo storage() const {
         StorageInfo s;
         tree_.count_nodes(&s.leaves, &s.internals);
@@ -193,6 +307,133 @@ private:
         int tau;
         std::vector<uint32_t> vq, sq, lb, ub, pt;
     };
+
+    // top-k 的狀態：max-heap，頂端是目前第 k 好 (最差) 的距離
+    struct TopK {
+        size_t k = 0;
+        std::priority_queue<DistId> h;
+        // 還能被接受的最大距離：heap 滿時，必須「嚴格比第 k 名更好」
+        int limit() const { return h.size() < k ? INT_MAX / 2 : h.top().first - 1; }
+        void offer(int d, uint32_t id) { h.push(DistId(d, id)); if (h.size() > k) h.pop(); }
+    };
+
+    void topk_search(const BPlusTree<Entry>::Node* nd, Ctx& c, TopK& tk, QueryStats& S, bool best_first) const {
+        const std::string& q = *c.q;
+        if (nd->leaf) {
+            ++S.leaf_visited;
+            for (size_t i = 0; i < nd->entries.size(); ++i) {
+                const Entry& e = nd->entries[i];
+                ++S.entries_scanned;
+                int lim = tk.limit();
+                if (lim < 0) return;
+                z_.decode(e.key, c.pt.data());
+                if (z_.lower_bound_ed(c.vq.data(), c.pt.data(), c.pt.data(), cfg_.n) > lim) { ++S.pruned_by_key; continue; }
+                if (cfg_.sig > 0 && e.has_sig &&
+                    sig_lower_bound(c.sq.data(), e.sig, cfg_.sig, cfg_.n) > lim) { ++S.pruned_by_sig; continue; }
+                const std::string& s = strs_[e.id];
+                if (std::abs((int)s.size() - (int)q.size()) > lim) { ++S.len_skipped; continue; }
+                int cap = (int)std::max(q.size(), s.size());  // 編輯距離不可能超過較長字串的長度
+                int t = std::min(lim, cap);
+                ++S.dp_calls;
+                int d = verify_ed(q, s, t);
+                if (d <= t) tk.offer(d, e.id);
+            }
+            return;
+        }
+        ++S.internal_visited;
+        const size_t m = nd->kids.size();
+        std::vector<int> lbv(m);
+        std::vector<size_t> ord(m);
+        for (size_t i = 0; i < m; ++i) {
+            z_.bounds(nd->kids[i].lo.key, nd->kids[i].hi.key, c.lb.data(), c.ub.data());
+            lbv[i] = z_.lower_bound_ed(c.vq.data(), c.lb.data(), c.ub.data(), cfg_.n);
+            ord[i] = i;
+        }
+        if (best_first)
+            std::stable_sort(ord.begin(), ord.end(), [&](size_t a, size_t b) { return lbv[a] < lbv[b]; });
+        for (size_t oi = 0; oi < m; ++oi) {
+            size_t i = ord[oi];
+            if (lbv[i] > tk.limit()) { ++S.children_pruned; continue; }  // 門檻會隨時間變小，所以每次重新檢查
+            topk_search(nd->kids[i].node.get(), c, tk, S, best_first);
+        }
+    }
+
+    // join：節點 a (屬於本樹) 與節點 b (屬於 other) 的遞迴展開
+    void join_rec(const BPlusTree<Entry>::Node* a, const BedTree& other, const BPlusTree<Entry>::Node* b,
+                  int tau, bool self, std::vector<IdPair>& out, QueryStats& S) const {
+        const int L = cfg_.L;
+        if (a->leaf && b->leaf) { join_leaves(a, other, b, tau, self, out, S); return; }
+        ++S.internal_visited;
+        // 取出雙方要展開的「子區間」每維的 lb/ub；葉子那一側視為只有自己一個區間
+        std::vector<uint32_t> la, ua, lb2, ub2;
+        size_t na = 1, nb = 1;
+        if (!a->leaf) {
+            na = a->kids.size();
+            la.resize(na * L); ua.resize(na * L);
+            for (size_t i = 0; i < na; ++i)
+                z_.bounds(a->kids[i].lo.key, a->kids[i].hi.key, &la[i * L], &ua[i * L]);
+        } else {
+            la.resize(L); ua.resize(L);
+            z_.bounds(BPlusTree<Entry>::node_lo(a).key, BPlusTree<Entry>::node_hi(a).key, &la[0], &ua[0]);
+        }
+        if (!b->leaf) {
+            nb = b->kids.size();
+            lb2.resize(nb * L); ub2.resize(nb * L);
+            for (size_t j = 0; j < nb; ++j)
+                other.z_.bounds(b->kids[j].lo.key, b->kids[j].hi.key, &lb2[j * L], &ub2[j * L]);
+        } else {
+            lb2.resize(L); ub2.resize(L);
+            other.z_.bounds(BPlusTree<Entry>::node_lo(b).key, BPlusTree<Entry>::node_hi(b).key, &lb2[0], &ub2[0]);
+        }
+        const bool same = self && a == b;  // 同一個節點對自己：只看 i <= j，避免重複
+        for (size_t i = 0; i < na; ++i)
+            for (size_t j = same ? i : 0; j < nb; ++j) {
+                if (z_.pair_lower_bound_ed(&la[i * L], &ua[i * L], &lb2[j * L], &ub2[j * L], cfg_.n) > tau) {
+                    ++S.children_pruned;
+                    continue;
+                }
+                join_rec(a->leaf ? a : a->kids[i].node.get(), other, b->leaf ? b : b->kids[j].node.get(), tau, self, out, S);
+            }
+    }
+
+    void join_leaves(const BPlusTree<Entry>::Node* a, const BedTree& other, const BPlusTree<Entry>::Node* b,
+                     int tau, bool self, std::vector<IdPair>& out, QueryStats& S) const {
+        ++S.leaf_visited;
+        const int L = cfg_.L;
+        const size_t na = a->entries.size(), nb = b->entries.size();
+        const bool same = self && a == b;
+        std::vector<uint32_t> va(na * L), vb;
+        for (size_t i = 0; i < na; ++i) z_.decode(a->entries[i].key, &va[i * L]);
+        if (!same) {
+            vb.resize(nb * L);
+            for (size_t j = 0; j < nb; ++j) other.z_.decode(b->entries[j].key, &vb[j * L]);
+        }
+        const std::vector<uint32_t>& vbr = same ? va : vb;
+        for (size_t i = 0; i < na; ++i) {
+            const Entry& ea = a->entries[i];
+            for (size_t j = same ? i + 1 : 0; j < nb; ++j) {
+                const Entry& eb = b->entries[j];
+                ++S.entries_scanned;
+                if (z_.pair_lower_bound_ed(&va[i * L], &va[i * L], &vbr[j * L], &vbr[j * L], cfg_.n) > tau) {
+                    ++S.pruned_by_key;
+                    continue;
+                }
+                if (cfg_.sig > 0 && ea.has_sig && eb.has_sig &&
+                    sig_pair_lower_bound(ea.sig, eb.sig, cfg_.sig, cfg_.n) > tau) {
+                    ++S.pruned_by_sig;
+                    continue;
+                }
+                const std::string& s1 = strs_[ea.id];
+                const std::string& s2 = other.strs_[eb.id];
+                if (std::abs((int)s1.size() - (int)s2.size()) > tau) { ++S.len_skipped; continue; }
+                ++S.dp_calls;
+                if (verify_ed(s1, s2, tau) <= tau) {
+                    if (self) out.push_back(IdPair(std::min(ea.id, eb.id), std::max(ea.id, eb.id)));
+                    else out.push_back(IdPair(ea.id, eb.id));
+                }
+            }
+        }
+    }
 
     static BedConfig fix(BedConfig c) {
         if (c.B == 0) c.B = ZOrder::default_bits(c.L);

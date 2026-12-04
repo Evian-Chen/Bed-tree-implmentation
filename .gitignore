@@ -1,3 +1,13 @@
 build/
 build_cmake/
 *.exe
+
+# 大型資料集：原始檔與處理後的檔案都不進版控 (用 scripts/prepare_datasets.py 重新產生)
+data/*.gz
+data/*.dat
+data/dblp_authors.txt
+data/dblp_titles.txt
+data/uniprot_protein.txt
+data/imdb_*.txt
+data/*.tsv
+data/*.tsv.gz
