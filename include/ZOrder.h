@@ -31,6 +31,15 @@ struct ZKey {
         uint64_t m = 1ULL << (63 - (g & 63));
         if (v) w[g >> 6] |= m; else w[g >> 6] &= ~m;
     }
+    // 序列化：取前 nbytes 個 byte (big-endian)，nbytes = ceil(T/8) 即可無損還原
+    void to_bytes(uint8_t* out, int nbytes) const {
+        for (int i = 0; i < nbytes; ++i) out[i] = (uint8_t)(w[i >> 3] >> (56 - 8 * (i & 7)));
+    }
+    static ZKey from_bytes(const uint8_t* in, int nbytes) {
+        ZKey k;
+        for (int i = 0; i < nbytes; ++i) k.w[i >> 3] |= (uint64_t)in[i] << (56 - 8 * (i & 7));
+        return k;
+    }
     std::string to_bit_string(int T) const {
         std::string s;
         for (int g = 0; g < T; ++g) s += bit(g) ? '1' : '0';
@@ -78,6 +87,16 @@ struct ZOrder {
         for (int j = 0; j < B; ++j)
             for (int d = 0; d < L; ++d)
                 out[d] = (out[d] << 1) | (k.bit(j * L + d) ? 1u : 0u);
+    }
+
+    // 直接由序列化的 key bytes 還原向量 (查詢時避免先建 ZKey)
+    void decode_bytes(const uint8_t* kb, uint32_t* out) const {
+        for (int d = 0; d < L; ++d) out[d] = 0;
+        for (int j = 0; j < B; ++j)
+            for (int d = 0; d < L; ++d) {
+                int g = j * L + d;
+                out[d] = (out[d] << 1) | (uint32_t)((kb[g >> 3] >> (7 - (g & 7))) & 1);
+            }
     }
 
     static int common_prefix(const ZKey& a, const ZKey& b, int T) {

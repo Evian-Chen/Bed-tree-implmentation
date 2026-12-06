@@ -1,0 +1,22 @@
+data: data/dblp_titles.txt  strings=100000  page=4096B  storage=disk  L=4  S=64
+
+=== D5: signature size S (range query, cold cache) ===
+  built sig=0 pool=2048 pages in 0.57s  tree_pages=2491 heap_pages=2031 height=3 direct-io=on
+  built sig=16 pool=2048 pages in 0.60s  tree_pages=2968 heap_pages=2031 height=3 direct-io=on
+  built sig=32 pool=2048 pages in 0.68s  tree_pages=3419 heap_pages=2031 height=3 direct-io=on
+  built sig=64 pool=2048 pages in 0.70s  tree_pages=4325 heap_pages=2031 height=3 direct-io=on
+  tau=1 S= 0 reads/q=     60.1 dp/q=       52 us/q=     8635 pages=2491
+  tau=1 S=16 reads/q=     63.3 dp/q=        0 us/q=     8628 pages=2968
+  tau=1 S=32 reads/q=     67.2 dp/q=        0 us/q=     8865 pages=3419
+  tau=1 S=64 reads/q=     71.8 dp/q=        0 us/q=     9835 pages=4325
+  tau=2 S= 0 reads/q=    122.8 dp/q=      425 us/q=    15260 pages=2491
+  tau=2 S=16 reads/q=    134.4 dp/q=        1 us/q=    16186 pages=2968
+  tau=2 S=32 reads/q=    146.3 dp/q=        1 us/q=    18033 pages=3419
+  tau=2 S=64 reads/q=    164.6 dp/q=        1 us/q=    20301 pages=4325
+  tau=3 S= 0 reads/q=    231.9 dp/q=     1521 us/q=    26846 pages=2491
+  tau=3 S=16 reads/q=    259.2 dp/q=        2 us/q=    29110 pages=2968
+  tau=3 S=32 reads/q=    287.1 dp/q=        1 us/q=    33325 pages=3419
+  tau=3 S=64 reads/q=    331.7 dp/q=        1 us/q=    37575 pages=4325
+  -> results/disk_titles/d5_sig.csv
+
+TOTAL MISMATCHES: 0  (all methods agree)

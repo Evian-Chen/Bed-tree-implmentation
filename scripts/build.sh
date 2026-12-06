@@ -9,11 +9,13 @@ FLAGS="-std=c++14 -O2 -Wall -Wextra -Iinclude"
 # MinGW 靜態連結，避免執行時找不到 libgcc/libstdc++ dll
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) FLAGS="$FLAGS -static";; esac
 
-TOOLS="ed_tool gram_tool zorder_tool bptree_tool bedtree_cli gen_data bench"
+TOOLS="ed_tool gram_tool zorder_tool bptree_tool bedtree_cli gen_data bench bench_disk"
 for t in $TOOLS; do
   echo "building $t"
   $CXX $FLAGS src/tools/$t.cpp src/StringMapper.cpp -o build/$t
 done
 echo "building test_all"
 $CXX $FLAGS tests/test_all.cpp src/StringMapper.cpp -o build/test_all
+echo "building test_paged"
+$CXX $FLAGS tests/test_paged.cpp src/StringMapper.cpp -o build/test_paged
 echo "done -> build/"

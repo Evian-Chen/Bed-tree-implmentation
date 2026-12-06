@@ -6,14 +6,32 @@
 //   --mode scan|bed|bedplus   (預設 --compare 同時跑三種；單獨指定時只跑一種)
 //   --n 2   gram 長度         --L 4   排序用 bucket 數 (低維)
 //   --sig 64  Bed+ 的 signature 維度 (--mode bedplus 預設 64)
-//   --page 4096  模擬 page 大小      --show 10  最多列出幾筆結果
+//   --page 4096  page 大小            --show 10  最多列出幾筆結果
+//   --storage mem|disk   mem (預設)：記憶體版；disk：磁碟版 (page file + buffer pool)，
+//                        失敗時自動退回記憶體版並印出原因 (加 --no-fallback 則改成直接報錯)
+//   --pool-mb 8   磁碟版 buffer pool 大小 (MB，0 = 不限)     --workdir DIR  索引暫存檔位置
+//   --direct      磁碟版繞過作業系統檔案快取 (讓 I/O 次數與時間更接近真實磁碟)
 #include <iomanip>
 #include <iostream>
 
-#include "BedTree.h"
 #include "Cli.h"
+#include "Engine.h"
 
 using namespace bed;
+
+static EngineOptions engine_opts(const Args& a, const BedConfig& b) {
+    EngineOptions eo;
+    eo.storage = a.get("storage", "mem");
+    eo.workdir = a.get("workdir", "");
+    eo.pool_pages = (size_t)a.geti("pool-mb", 8) * 1024 * 1024 / b.page_bytes;
+    eo.direct_io = a.has("direct");
+    eo.fallback = !a.has("no-fallback");
+    return eo;
+}
+
+static void note_engine(const Engine& e) {
+    if (e.fell_back()) std::cout << "  [!] disk storage failed, using the in-memory tree: " << e.fallback_reason() << "\n";
+}
 
 struct Run {
     std::string name;
@@ -58,8 +76,9 @@ static int run_topk(const Args& a, const std::vector<std::string>& data, const s
     std::vector<std::vector<int> > ref;
     bool bad = false;
     for (size_t r = 0; r < runs.size(); ++r) {
-        BedTree t(runs[r].cfg);
+        Engine t(runs[r].cfg, engine_opts(a, runs[r].cfg));
         t.build(data);
+        note_engine(t);
         QueryStats total;
         std::vector<std::vector<int> > got;
         std::vector<DistId> last;
@@ -70,6 +89,7 @@ static int run_topk(const Args& a, const std::vector<std::string>& data, const s
         }
         double sec = tm.seconds();
         print_stats(runs[r].name, total, queries.size(), sec);
+        if (t.is_disk()) std::cout << "           disk: physical page reads=" << t.io().reads() << " (buffer hits " << t.io().hits << ")\n";
         if (r == 0) ref = got; else if (got != ref) { bad = true; std::cout << "  !! distances differ from first run\n"; }
         if (queries.size() == 1 && r + 1 == runs.size()) {
             std::cout << "\ntop-" << k << " for \"" << queries[0] << "\":\n";
@@ -100,10 +120,11 @@ static int run_join(const Args& a, const std::vector<std::string>& data, const B
     std::vector<IdPair> ref;
     bool bad = false, have_ref = false;
     for (size_t r = 0; r < runs.size(); ++r) {
-        BedTree t1(runs[r].cfg), t2(runs[r].cfg);
+        Engine t1(runs[r].cfg, engine_opts(a, runs[r].cfg)), t2(runs[r].cfg, engine_opts(a, runs[r].cfg));
         t1.build(data);
         if (two) t2.build(data2);
-        const BedTree& other = two ? t2 : t1;
+        note_engine(t1);
+        Engine& other = two ? t2 : t1;
         QueryStats st;
         Timer tm;
         std::vector<IdPair> res = runs[r].scan ? t1.scan_join(other, tau, &st) : t1.join(other, tau, &st);
@@ -114,6 +135,7 @@ static int run_join(const Args& a, const std::vector<std::string>& data, const B
                   << "  entry_pairs=" << st.entries_scanned << "  pruned_key=" << st.pruned_by_key
                   << "  pruned_sig=" << st.pruned_by_sig << "  len_skip=" << st.len_skipped << "  DP=" << st.dp_calls
                   << "  pairs=" << res.size() << "\n";
+        if (t1.is_disk()) std::cout << "           disk: physical page reads=" << t1.io().reads() + (two ? t2.io().reads() : 0) << "\n";
         if (!have_ref) { ref = res; have_ref = true; } else if (res != ref) { bad = true; std::cout << "  !! pairs differ from first run\n"; }
         if (r + 1 == runs.size()) {
             int show = a.geti("show", 10);
@@ -126,7 +148,7 @@ static int run_join(const Args& a, const std::vector<std::string>& data, const B
     return bad ? 1 : 0;
 }
 
-int main(int argc, char** argv) {
+static int real_main(int argc, char** argv) {
     Args a(argc, argv);
     const std::string op = a.get("op", "range");
     if (!a.has("data") || (op != "join" && !a.has("q") && !a.has("queries"))) {
@@ -174,10 +196,11 @@ int main(int argc, char** argv) {
     std::vector<std::vector<uint32_t> > reference;  // 第一個 run 的結果，用來互相比對
     bool mismatch = false;
     for (size_t r = 0; r < runs.size(); ++r) {
-        BedTree t(runs[r].cfg);
+        Engine t(runs[r].cfg, engine_opts(a, runs[r].cfg));
         Timer tb;
         t.build(data);
         double build_s = tb.seconds();
+        note_engine(t);
         QueryStats total;
         Timer tq;
         std::vector<std::vector<uint32_t> > res;
@@ -185,13 +208,15 @@ int main(int argc, char** argv) {
             res.push_back(runs[r].scan ? t.scan_query(queries[i], tau, &total)
                                        : t.range_query(queries[i], tau, &total));
         double q_s = tq.seconds();
-        StorageInfo si = t.storage();
-        std::cout << "\n[" << runs[r].name << "] build=" << std::fixed << std::setprecision(3) << build_s << "s";
+        EngineStorage si = t.storage();
+        std::cout << "\n[" << runs[r].name << "] build=" << std::fixed << std::setprecision(3) << build_s << "s"
+                  << "  storage=" << (t.is_disk() ? "disk" : "memory");
         if (!runs[r].scan)
-            std::cout << "  pages=" << si.total_pages() << " (leaf " << si.leaves << ", internal " << si.internals
-                      << ", height " << si.height << ", leaf_cap " << si.leaf_capacity << ")";
+            std::cout << "  pages=" << si.tree_pages << " (leaf " << si.leaves << ", internal " << si.internals
+                      << ", height " << si.height << ")";
         std::cout << "\n";
         print_stats(runs[r].name, total, queries.size(), q_s);
+        if (t.is_disk()) std::cout << "           disk: physical page reads=" << t.io().reads() << " (buffer hits " << t.io().hits << ")\n";
         if (r == 0) reference = res;
         else if (res != reference) { mismatch = true; std::cout << "  !! results differ from first run\n"; }
         if (queries.size() == 1 && r + 1 == runs.size()) {
@@ -202,4 +227,13 @@ int main(int argc, char** argv) {
     }
     if (runs.size() > 1) std::cout << "\nresult sets identical across modes: " << (mismatch ? "NO" : "yes") << "\n";
     return mismatch ? 1 : 0;
+}
+
+int main(int argc, char** argv) {
+    try {
+        return real_main(argc, argv);
+    } catch (const IoError& e) {
+        std::cerr << "I/O error: " << e.what() << " (run without --no-fallback to fall back to the in-memory tree)\n";
+        return 3;
+    }
 }

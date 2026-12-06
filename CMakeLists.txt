@@ -11,10 +11,13 @@ include_directories(include)
 
 add_library(bedcore STATIC src/StringMapper.cpp)
 
-foreach(tool ed_tool gram_tool zorder_tool bptree_tool bedtree_cli gen_data bench)
+foreach(tool ed_tool gram_tool zorder_tool bptree_tool bedtree_cli gen_data bench bench_disk)
   add_executable(${tool} src/tools/${tool}.cpp)
   target_link_libraries(${tool} bedcore)
 endforeach()
 
 add_executable(test_all tests/test_all.cpp)
 target_link_libraries(test_all bedcore)
+
+add_executable(test_paged tests/test_paged.cpp)
+target_link_libraries(test_paged bedcore)

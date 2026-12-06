@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 New-Item -ItemType Directory -Force build | Out-Null
 $flags = @("-std=c++14", "-O2", "-Wall", "-Wextra", "-Iinclude", "-static")
-foreach ($t in @("ed_tool", "gram_tool", "zorder_tool", "bptree_tool", "bedtree_cli", "gen_data", "bench")) {
+foreach ($t in @("ed_tool", "gram_tool", "zorder_tool", "bptree_tool", "bedtree_cli", "gen_data", "bench", "bench_disk")) {
     Write-Host "building $t"
     & g++ @flags "src/tools/$t.cpp" "src/StringMapper.cpp" -o "build/$t.exe"
     if ($LASTEXITCODE -ne 0) { throw "build failed: $t" }
@@ -12,4 +12,7 @@ foreach ($t in @("ed_tool", "gram_tool", "zorder_tool", "bptree_tool", "bedtree_
 Write-Host "building test_all"
 & g++ @flags "tests/test_all.cpp" "src/StringMapper.cpp" -o "build/test_all.exe"
 if ($LASTEXITCODE -ne 0) { throw "build failed: test_all" }
+Write-Host "building test_paged"
+& g++ @flags "tests/test_paged.cpp" "src/StringMapper.cpp" -o "build/test_paged.exe"
+if ($LASTEXITCODE -ne 0) { throw "build failed: test_paged" }
 Write-Host "done -> build\"

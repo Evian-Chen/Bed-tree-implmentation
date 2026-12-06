@@ -4,11 +4,15 @@
 輸入 (放在 data/)：
   dblp.xml.gz            DBLP 原始檔 (https://dblp.org/xml/)
   uniprot_sprot.dat.gz   UniProtKB/Swiss-Prot 原始檔
+  name.basics.tsv.gz     IMDb 非商業資料集 (https://datasets.imdbws.com/)
+  title.basics.tsv.gz    IMDb 非商業資料集
 
 輸出 (data/)：
   dblp_authors.txt       作者名 (去重、去掉 DBLP 同名編號)
   dblp_titles.txt        論文標題 (去重、去掉結尾句點與行內標籤)
   uniprot_protein.txt    蛋白質序列 (去重、長度 <= --max-protein-len)
+  imdb_actors.txt        演員名 (primaryProfession 含 actor 或 actress；去重)
+  imdb_movies.txt        電影標題 (titleType == movie 的 primaryTitle；去重)
 
 處理規則 (可用參數調整)：
   * DBLP 只取論文類紀錄 (article, inproceedings, proceedings, book, incollection,
@@ -140,10 +144,62 @@ def prepare_uniprot(src, outdir, seed, max_len):
     stats("uniprot_protein.txt", s)
 
 
+def read_tsv(path):
+    """逐列讀取 IMDb 的 tsv.gz：第一列是欄位名稱，之後每列回傳 (欄位名稱 -> 值) 的 list 與欄位順序。"""
+    f = gzip.open(path, "rt", encoding="utf-8", errors="replace", newline="")
+    header = f.readline().rstrip("\r\n").split("\t")
+
+    def rows():
+        for line in f:
+            yield line.rstrip("\r\n").split("\t")
+        f.close()
+
+    return header, rows()
+
+
+def prepare_imdb(outdir, seed):
+    # 演員：name.basics.tsv.gz，欄位 nconst, primaryName, birthYear, deathYear, primaryProfession, knownForTitles
+    actors = set()
+    total = 0
+    header, rows = read_tsv(os.path.join(outdir, "name.basics.tsv.gz"))
+    ni, pi = header.index("primaryName"), header.index("primaryProfession")
+    for c in rows:
+        total += 1
+        if len(c) <= max(ni, pi):
+            continue
+        profs = c[pi].split(",")
+        if "actor" in profs or "actress" in profs:
+            name = clean(c[ni])
+            if name and name != "\\N":
+                actors.add(name)
+    print("IMDb name.basics: %d people, %d distinct actor/actress names" % (total, len(actors)))
+    a = write_shuffled(actors, os.path.join(outdir, "imdb_actors.txt"), seed + 3)
+    stats("imdb_actors.txt", a)
+    del actors
+
+    # 電影：title.basics.tsv.gz，欄位 tconst, titleType, primaryTitle, originalTitle, ...
+    movies = set()
+    total = 0
+    n_movie = 0
+    header, rows = read_tsv(os.path.join(outdir, "title.basics.tsv.gz"))
+    ti, pi = header.index("titleType"), header.index("primaryTitle")
+    for c in rows:
+        total += 1
+        if len(c) <= max(ti, pi) or c[ti] != "movie":
+            continue
+        n_movie += 1
+        t = clean(c[pi])
+        if t and t != "\\N":
+            movies.add(t)
+    print("IMDb title.basics: %d titles, %d movies, %d distinct movie titles" % (total, n_movie, len(movies)))
+    m = write_shuffled(movies, os.path.join(outdir, "imdb_movies.txt"), seed + 4)
+    stats("imdb_movies.txt", m)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", default="data")
-    ap.add_argument("--only", choices=["dblp", "uniprot"], help="只處理其中一個")
+    ap.add_argument("--only", choices=["dblp", "uniprot", "imdb"], help="只處理其中一個")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--max-protein-len", type=int, default=2000)
     ap.add_argument("--keep-author-numbers", action="store_true", help="保留 DBLP 作者名結尾的同名編號")
@@ -159,6 +215,11 @@ def main():
         if not os.path.exists(p):
             sys.exit("missing " + p)
         prepare_uniprot(p, d, a.seed, a.max_protein_len)
+    if a.only in (None, "imdb"):
+        for n in ("name.basics.tsv.gz", "title.basics.tsv.gz"):
+            if not os.path.exists(os.path.join(d, n)):
+                sys.exit("missing " + os.path.join(d, n))
+        prepare_imdb(d, a.seed)
 
 
 if __name__ == "__main__":

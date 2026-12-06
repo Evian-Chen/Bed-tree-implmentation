@@ -1,0 +1,22 @@
+data: data/uniprot_protein.txt  strings=100000  page=4096B  storage=disk  L=4  S=64
+
+=== D5: signature size S (range query, cold cache) ===
+  built sig=0 pool=2048 pages in 1.28s  tree_pages=11133 heap_pages=9657 height=3 direct-io=on
+  built sig=16 pool=2048 pages in 3.13s  tree_pages=11654 heap_pages=9657 height=3 direct-io=on
+  built sig=32 pool=2048 pages in 3.28s  tree_pages=12145 heap_pages=9657 height=3 direct-io=on
+  built sig=64 pool=2048 pages in 3.61s  tree_pages=13129 heap_pages=9657 height=3 direct-io=on
+  tau=1 S= 0 reads/q=     71.3 dp/q=        2 us/q=     7098 pages=11133
+  tau=1 S=16 reads/q=     72.8 dp/q=        0 us/q=     8089 pages=11654
+  tau=1 S=32 reads/q=     73.7 dp/q=        0 us/q=     7570 pages=12145
+  tau=1 S=64 reads/q=     74.3 dp/q=        0 us/q=     8602 pages=13129
+  tau=2 S= 0 reads/q=     91.6 dp/q=        9 us/q=    11691 pages=11133
+  tau=2 S=16 reads/q=     93.5 dp/q=        1 us/q=    10839 pages=11654
+  tau=2 S=32 reads/q=     95.8 dp/q=        1 us/q=    11528 pages=12145
+  tau=2 S=64 reads/q=     96.8 dp/q=        1 us/q=    11823 pages=13129
+  tau=3 S= 0 reads/q=    122.3 dp/q=       32 us/q=    12752 pages=11133
+  tau=3 S=16 reads/q=    125.2 dp/q=        1 us/q=    14928 pages=11654
+  tau=3 S=32 reads/q=    127.6 dp/q=        1 us/q=    15704 pages=12145
+  tau=3 S=64 reads/q=    130.9 dp/q=        1 us/q=    14449 pages=13129
+  -> results/disk_uniprot/d5_sig.csv
+
+TOTAL MISMATCHES: 0  (all methods agree)

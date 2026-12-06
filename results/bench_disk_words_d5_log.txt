@@ -1,0 +1,22 @@
+data: data/words_syn.txt  strings=370105  page=4096B  storage=disk  L=4  S=64
+
+=== D5: signature size S (range query, cold cache) ===
+  built sig=0 pool=2048 pages in 0.51s  tree_pages=2343 heap_pages=1372 height=3 direct-io=on
+  built sig=16 pool=2048 pages in 0.68s  tree_pages=4075 heap_pages=1372 height=3 direct-io=on
+  built sig=32 pool=2048 pages in 0.81s  tree_pages=5707 heap_pages=1372 height=3 direct-io=on
+  built sig=64 pool=2048 pages in 0.84s  tree_pages=9017 heap_pages=1372 height=3 direct-io=on
+  tau=1 S= 0 reads/q=    225.3 dp/q=    14896 us/q=    17638 pages=2343
+  tau=1 S=16 reads/q=    323.6 dp/q=       59 us/q=    23700 pages=4075
+  tau=1 S=32 reads/q=    412.3 dp/q=        4 us/q=    29171 pages=5707
+  tau=1 S=64 reads/q=    581.8 dp/q=        1 us/q=    37021 pages=9017
+  tau=2 S= 0 reads/q=    824.3 dp/q=    71255 us/q=    49128 pages=2343
+  tau=2 S=16 reads/q=   1306.4 dp/q=     3427 us/q=    73996 pages=4075
+  tau=2 S=32 reads/q=   1746.5 dp/q=      475 us/q=    95134 pages=5707
+  tau=2 S=64 reads/q=   2613.5 dp/q=       98 us/q=   137531 pages=9017
+  tau=3 S= 0 reads/q=   1468.2 dp/q=   138262 us/q=    82757 pages=2343
+  tau=3 S=16 reads/q=   2428.6 dp/q=    30706 us/q=   122311 pages=4075
+  tau=3 S=32 reads/q=   3316.5 dp/q=     8354 us/q=   157828 pages=5707
+  tau=3 S=64 reads/q=   5088.3 dp/q=     2891 us/q=   241463 pages=9017
+  -> results/disk_words/d5_sig.csv
+
+TOTAL MISMATCHES: 0  (all methods agree)

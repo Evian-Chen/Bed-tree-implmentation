@@ -42,8 +42,7 @@ inline std::vector<std::vector<int> > edit_distance_matrix(const std::string& a,
 // 帶門檻的驗證 (論文 Algorithm 1 的精神)：只算寬度 2*tau+1 的對角帶，
 // 整列最小值超過 tau 就提早結束。
 // 回傳：distance <= tau 時為精確距離，否則回傳 tau+1。
-inline int verify_ed(const std::string& a, const std::string& b, int tau) {
-    const int n = (int)a.size(), m = (int)b.size();
+inline int verify_ed_raw(const char* a, int n, const char* b, int m, int tau) {
     if (std::abs(n - m) > tau) return tau + 1;
     if (n == 0) return m;  // 此時 m <= tau
     if (m == 0) return n;
@@ -74,6 +73,10 @@ inline int verify_ed(const std::string& a, const std::string& b, int tau) {
         prev.swap(cur);
     }
     return prev[m] <= tau ? prev[m] : tau + 1;
+}
+
+inline int verify_ed(const std::string& a, const std::string& b, int tau) {
+    return verify_ed_raw(a.data(), (int)a.size(), b.data(), (int)b.size(), tau);
 }
 
 }  // namespace bed

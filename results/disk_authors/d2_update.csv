@@ -1,0 +1,5 @@
+method,op,count,phys_reads_per_op,phys_writes_per_op,us_per_op,final_tree_pages,mismatch
+Bed-tree,insert,5000,0.268,0.272,121.478,1621,0
+Bed-tree,erase,1995,1.09073,0.574937,224.139,1621,0
+Bed+-tree,insert,5000,0.439,0.4796,159.41,6131,0
+Bed+-tree,erase,1995,2.1589,0.867168,387.401,6131,0

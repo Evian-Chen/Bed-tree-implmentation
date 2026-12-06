@@ -1,0 +1,2 @@
+# shell scripts must keep LF line endings (CRLF breaks bash)
+*.sh text eol=lf

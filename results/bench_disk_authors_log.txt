@@ -1,0 +1,139 @@
+data: data/dblp_authors.txt  strings=300000  page=4096B  storage=disk  L=4  S=64
+
+=== D1: range query, physical page reads ===
+-- pool 1 MB (256 pages)
+  built sig=0 pool=256 pages in 0.45s  tree_pages=2024 heap_pages=1224 height=3 direct-io=on
+  built sig=64 pool=256 pages in 0.86s  tree_pages=7435 heap_pages=1224 height=3 direct-io=on
+  cold tau=1 scan       reads/q=   1224.0 hits/q=        0 dp/q=   72420 us/q=   110522 results/q=0.1
+  cold tau=1 Bed-tree   reads/q=    220.1 hits/q=        0 dp/q=   14065 us/q=    29825 results/q=0.1
+  cold tau=1 Bed+-tree  reads/q=    558.0 hits/q=        0 dp/q=       0 us/q=    65029 results/q=0.1
+  cold tau=2 scan       reads/q=   1224.0 hits/q=        0 dp/q=  116390 us/q=   118574 results/q=1.1
+  cold tau=2 Bed-tree   reads/q=    789.7 hits/q=        0 dp/q=   67955 us/q=    96373 results/q=1.1
+  cold tau=2 Bed+-tree  reads/q=   2460.7 hits/q=        0 dp/q=       5 us/q=   249483 results/q=1.1
+  cold tau=3 scan       reads/q=   1224.0 hits/q=        0 dp/q=  154737 us/q=   131848 results/q=2.4
+  cold tau=3 Bed-tree   reads/q=   1377.5 hits/q=        0 dp/q=  133400 us/q=   139662 results/q=2.4
+  cold tau=3 Bed+-tree  reads/q=   4689.9 hits/q=        0 dp/q=     283 us/q=   443234 results/q=2.4
+  warm tau=1 scan       reads/q=   1224.0 hits/q=        0 dp/q=   72420 us/q=   109071 results/q=0.1
+  warm tau=1 Bed-tree   reads/q=    193.7 hits/q=       26 dp/q=   14065 us/q=    25690 results/q=0.1
+  warm tau=1 Bed+-tree  reads/q=    551.1 hits/q=        7 dp/q=       0 us/q=    60854 results/q=0.1
+  warm tau=2 scan       reads/q=   1224.0 hits/q=        0 dp/q=  116390 us/q=   117485 results/q=1.1
+  warm tau=2 Bed-tree   reads/q=    784.8 hits/q=        5 dp/q=   67955 us/q=    97161 results/q=1.1
+  warm tau=2 Bed+-tree  reads/q=   2460.1 hits/q=        1 dp/q=       5 us/q=   243995 results/q=1.1
+  warm tau=3 scan       reads/q=   1224.0 hits/q=        0 dp/q=  154737 us/q=   131287 results/q=2.4
+  warm tau=3 Bed-tree   reads/q=   1377.1 hits/q=        0 dp/q=  133400 us/q=   163894 results/q=2.4
+  warm tau=3 Bed+-tree  reads/q=   4689.7 hits/q=        0 dp/q=     283 us/q=   439360 results/q=2.4
+-- pool 8 MB (2048 pages)
+  built sig=0 pool=2048 pages in 0.71s  tree_pages=2024 heap_pages=1224 height=3 direct-io=on
+  built sig=64 pool=2048 pages in 1.08s  tree_pages=7435 heap_pages=1224 height=3 direct-io=on
+  cold tau=1 scan       reads/q=   1224.0 hits/q=        0 dp/q=   72420 us/q=   153715 results/q=0.1
+  cold tau=1 Bed-tree   reads/q=    220.1 hits/q=        0 dp/q=   14065 us/q=    28774 results/q=0.1
+  cold tau=1 Bed+-tree  reads/q=    558.0 hits/q=        0 dp/q=       0 us/q=    63131 results/q=0.1
+  cold tau=2 scan       reads/q=   1224.0 hits/q=        0 dp/q=  116390 us/q=   168397 results/q=1.1
+  cold tau=2 Bed-tree   reads/q=    789.7 hits/q=        0 dp/q=   67955 us/q=    90087 results/q=1.1
+  cold tau=2 Bed+-tree  reads/q=   2460.7 hits/q=        0 dp/q=       5 us/q=   251252 results/q=1.1
+  cold tau=3 scan       reads/q=   1224.0 hits/q=        0 dp/q=  154737 us/q=   174218 results/q=2.4
+  cold tau=3 Bed-tree   reads/q=   1377.5 hits/q=        0 dp/q=  133400 us/q=   155571 results/q=2.4
+  cold tau=3 Bed+-tree  reads/q=   4689.9 hits/q=        0 dp/q=     283 us/q=   442617 results/q=2.4
+  warm tau=1 scan       reads/q=      0.0 hits/q=     1224 dp/q=   72420 us/q=     6318 results/q=0.1
+  warm tau=1 Bed-tree   reads/q=      0.0 hits/q=      220 dp/q=   14065 us/q=     3470 results/q=0.1
+  warm tau=1 Bed+-tree  reads/q=    346.7 hits/q=      211 dp/q=       0 us/q=    42105 results/q=0.1
+  warm tau=2 scan       reads/q=      0.0 hits/q=     1224 dp/q=  116390 us/q=    12972 results/q=1.1
+  warm tau=2 Bed-tree   reads/q=      0.0 hits/q=      790 dp/q=   67955 us/q=    14686 results/q=1.1
+  warm tau=2 Bed+-tree  reads/q=   2303.6 hits/q=      157 dp/q=       5 us/q=   232087 results/q=1.1
+  warm tau=3 scan       reads/q=      0.0 hits/q=     1224 dp/q=  154737 us/q=    21984 results/q=2.4
+  warm tau=3 Bed-tree   reads/q=      0.0 hits/q=     1378 dp/q=  133400 us/q=    24572 results/q=2.4
+  warm tau=3 Bed+-tree  reads/q=   4638.1 hits/q=       52 dp/q=     283 us/q=   441277 results/q=2.4
+-- pool 64 MB (16384 pages)
+  built sig=0 pool=16384 pages in 0.60s  tree_pages=2024 heap_pages=1224 height=3 direct-io=on
+  built sig=64 pool=16384 pages in 1.01s  tree_pages=7435 heap_pages=1224 height=3 direct-io=on
+  cold tau=1 scan       reads/q=   1224.0 hits/q=        0 dp/q=   72420 us/q=   147316 results/q=0.1
+  cold tau=1 Bed-tree   reads/q=    220.1 hits/q=        0 dp/q=   14065 us/q=    28250 results/q=0.1
+  cold tau=1 Bed+-tree  reads/q=    558.0 hits/q=        0 dp/q=       0 us/q=    58053 results/q=0.1
+  cold tau=2 scan       reads/q=   1224.0 hits/q=        0 dp/q=  116390 us/q=   126064 results/q=1.1
+  cold tau=2 Bed-tree   reads/q=    789.7 hits/q=        0 dp/q=   67955 us/q=    93538 results/q=1.1
+  cold tau=2 Bed+-tree  reads/q=   2460.7 hits/q=        0 dp/q=       5 us/q=   232053 results/q=1.1
+  cold tau=3 scan       reads/q=   1224.0 hits/q=        0 dp/q=  154737 us/q=   177257 results/q=2.4
+  cold tau=3 Bed-tree   reads/q=   1377.5 hits/q=        0 dp/q=  133400 us/q=   159809 results/q=2.4
+  cold tau=3 Bed+-tree  reads/q=   4689.9 hits/q=        0 dp/q=     283 us/q=   423087 results/q=2.4
+  warm tau=1 scan       reads/q=      0.0 hits/q=     1224 dp/q=   72420 us/q=     6978 results/q=0.1
+  warm tau=1 Bed-tree   reads/q=      0.0 hits/q=      220 dp/q=   14065 us/q=     3660 results/q=0.1
+  warm tau=1 Bed+-tree  reads/q=      0.0 hits/q=      558 dp/q=       0 us/q=     5221 results/q=0.1
+  warm tau=2 scan       reads/q=      0.0 hits/q=     1224 dp/q=  116390 us/q=    13562 results/q=1.1
+  warm tau=2 Bed-tree   reads/q=      0.0 hits/q=      790 dp/q=   67955 us/q=    14378 results/q=1.1
+  warm tau=2 Bed+-tree  reads/q=      0.0 hits/q=     2461 dp/q=       5 us/q=    18430 results/q=1.1
+  warm tau=3 scan       reads/q=      0.0 hits/q=     1224 dp/q=  154737 us/q=    24018 results/q=2.4
+  warm tau=3 Bed-tree   reads/q=      0.0 hits/q=     1378 dp/q=  133400 us/q=    31215 results/q=2.4
+  warm tau=3 Bed+-tree  reads/q=      0.0 hits/q=     4690 dp/q=     283 us/q=    32510 results/q=2.4
+  -> results/disk_authors/d1_range.csv
+
+=== D2: updates (insert / erase), physical page reads and writes ===
+-- Bed-tree pool 8 MB
+  built sig=0 pool=2048 pages in 0.60s  tree_pages=1621 heap_pages=980 height=3 direct-io=on
+  insert x5000: reads/op=0.27 writes/op=0.27 us/op=121.5
+  erase  x1995: reads/op=1.09 writes/op=0.57 us/op=224.1
+  after updates: tree_pages=1621  query check mismatches=0
+-- Bed+-tree pool 8 MB
+  built sig=64 pool=2048 pages in 0.97s  tree_pages=5948 heap_pages=980 height=3 direct-io=on
+  insert x5000: reads/op=0.44 writes/op=0.48 us/op=159.4
+  erase  x1995: reads/op=2.16 writes/op=0.87 us/op=387.4
+  after updates: tree_pages=6131  query check mismatches=0
+  -> results/disk_authors/d2_update.csv
+
+=== D3: top-k, physical page reads (cold cache per query) ===
+  built sig=0 pool=2048 pages in 0.59s  tree_pages=2024 heap_pages=1224 height=3 direct-io=on
+  built sig=64 pool=2048 pages in 1.15s  tree_pages=7435 heap_pages=1224 height=3 direct-io=on
+  k=  1 scan              reads/q=   1224.0 dp/q=   127677 us/q=   198690
+  k=  1 Bed best-first    reads/q=    501.9 dp/q=    56449 us/q=    91507
+  k=  1 Bed+ best-first   reads/q=   1677.9 dp/q=    12473 us/q=   195752
+  k=  1 Bed+ paper-order  reads/q=   3533.5 dp/q=    44915 us/q=   376322
+  k= 10 scan              reads/q=   1224.0 dp/q=   230361 us/q=   291038
+  k= 10 Bed best-first    reads/q=   1813.5 dp/q=   220998 us/q=   379480
+  k= 10 Bed+ best-first   reads/q=   6589.1 dp/q=    89846 us/q=   808926
+  k= 10 Bed+ paper-order  reads/q=   6610.6 dp/q=   114684 us/q=   720573
+  k=100 scan              reads/q=   1224.0 dp/q=   253093 us/q=   381530
+  k=100 Bed best-first    reads/q=   1920.7 dp/q=   248449 us/q=   478782
+  k=100 Bed+ best-first   reads/q=   7021.9 dp/q=   175799 us/q=   960896
+  k=100 Bed+ paper-order  reads/q=   6991.9 dp/q=   181991 us/q=   820269
+  -> results/disk_authors/d3_topk.csv
+
+=== D4: all-pairs self join, physical page reads (cold cache) ===
+-- n=5000
+  built sig=0 pool=2048 pages in 0.02s  tree_pages=35 heap_pages=21 height=2 direct-io=on
+  built sig=64 pool=2048 pages in 0.02s  tree_pages=125 heap_pages=21 height=2 direct-io=on
+  tau=1 scan       reads=        21 dp=     2823698 node-pairs=        0 time=    0.23s results=5
+  tau=1 Bed-tree   reads=        35 dp=      564430 node-pairs=      559 time=    0.22s results=5
+  tau=1 Bed+-tree  reads=       125 dp=           8 node-pairs=     5134 time=    0.35s results=5
+  tau=2 scan       reads=        21 dp=     4562935 node-pairs=        0 time=    0.57s results=36
+  tau=2 Bed-tree   reads=        35 dp=     2781173 node-pairs=      568 time=    0.43s results=36
+  tau=2 Bed+-tree  reads=       125 dp=         446 node-pairs=     6788 time=    0.85s results=36
+-- n=10000
+  built sig=0 pool=2048 pages in 0.02s  tree_pages=69 heap_pages=41 height=2 direct-io=on
+  built sig=64 pool=2048 pages in 0.04s  tree_pages=248 heap_pages=41 height=2 direct-io=on
+  tau=1 scan       reads=        41 dp=    11308771 node-pairs=        0 time=    1.07s results=16
+  tau=1 Bed-tree   reads=        69 dp=     2279327 node-pairs=     1852 time=    0.70s results=16
+  tau=1 Bed+-tree  reads=       248 dp=          30 node-pairs=    15418 time=    0.95s results=16
+  tau=2 scan       reads=        41 dp=    18259863 node-pairs=        0 time=    2.31s results=171
+  tau=2 Bed-tree   reads=        69 dp=    11170262 node-pairs=     2133 time=    1.80s results=171
+  tau=2 Bed+-tree  reads=       248 dp=        1818 node-pairs=    24814 time=    2.72s results=171
+  -> results/disk_authors/d4_join.csv
+
+=== D5: signature size S (range query, cold cache) ===
+  built sig=0 pool=2048 pages in 0.60s  tree_pages=2024 heap_pages=1224 height=3 direct-io=on
+  built sig=16 pool=2048 pages in 0.72s  tree_pages=3431 heap_pages=1224 height=3 direct-io=on
+  built sig=32 pool=2048 pages in 0.92s  tree_pages=4755 heap_pages=1224 height=3 direct-io=on
+  built sig=64 pool=2048 pages in 1.17s  tree_pages=7435 heap_pages=1224 height=3 direct-io=on
+  tau=1 S= 0 reads/q=    220.1 dp/q=    14065 us/q=    29382 pages=2024
+  tau=1 S=16 reads/q=    315.9 dp/q=       22 us/q=    39176 pages=3431
+  tau=1 S=32 reads/q=    396.6 dp/q=        0 us/q=    46777 pages=4755
+  tau=1 S=64 reads/q=    558.0 dp/q=        0 us/q=    61311 pages=7435
+  tau=2 S= 0 reads/q=    789.7 dp/q=    67955 us/q=    90769 pages=2024
+  tau=2 S=16 reads/q=   1244.0 dp/q=     1959 us/q=   131706 pages=3431
+  tau=2 S=32 reads/q=   1651.7 dp/q=       65 us/q=   174678 pages=4755
+  tau=2 S=64 reads/q=   2460.7 dp/q=        5 us/q=   240458 pages=7435
+  tau=3 S= 0 reads/q=   1377.5 dp/q=   133400 us/q=   161781 pages=2024
+  tau=3 S=16 reads/q=   2262.1 dp/q=    24304 us/q=   227694 pages=3431
+  tau=3 S=32 reads/q=   3071.8 dp/q=     2464 us/q=   307364 pages=4755
+  tau=3 S=64 reads/q=   4689.9 dp/q=      283 us/q=   440556 pages=7435
+  -> results/disk_authors/d5_sig.csv
+
+TOTAL MISMATCHES: 0  (all methods agree)

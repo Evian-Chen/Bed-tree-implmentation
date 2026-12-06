@@ -1,0 +1,44 @@
+data: data/uniprot_protein.txt  strings=100000  page=4096B  storage=disk  L=4  S=64
+
+=== D1: range query, physical page reads ===
+-- pool 1 MB (256 pages)
+  built sig=0 pool=256 pages in 1.30s  tree_pages=11133 heap_pages=9657 height=3 direct-io=on
+  built sig=64 pool=256 pages in 2.86s  tree_pages=13129 heap_pages=9657 height=3 direct-io=on
+  cold tau=1 scan       reads/q=   9657.0 hits/q=        0 dp/q=     432 us/q=   752614 results/q=0.0
+  cold tau=1 Bed-tree   reads/q=     71.3 hits/q=        0 dp/q=       2 us/q=     8651 results/q=0.0
+  cold tau=1 Bed+-tree  reads/q=     74.3 hits/q=        0 dp/q=       0 us/q=     7489 results/q=0.0
+  cold tau=2 scan       reads/q=   9657.0 hits/q=        0 dp/q=     714 us/q=   725400 results/q=1.0
+  cold tau=2 Bed-tree   reads/q=     91.6 hits/q=        0 dp/q=       9 us/q=    10652 results/q=1.0
+  cold tau=2 Bed+-tree  reads/q=     96.8 hits/q=        0 dp/q=       1 us/q=    11533 results/q=1.0
+  cold tau=3 scan       reads/q=   9657.0 hits/q=        0 dp/q=    1001 us/q=   756270 results/q=1.0
+  cold tau=3 Bed-tree   reads/q=    122.3 hits/q=        0 dp/q=      32 us/q=    14920 results/q=1.0
+  cold tau=3 Bed+-tree  reads/q=    130.9 hits/q=        0 dp/q=       1 us/q=    15411 results/q=1.0
+  warm tau=1 scan       reads/q=   9657.0 hits/q=        0 dp/q=     432 us/q=   742312 results/q=0.0
+  warm tau=1 Bed-tree   reads/q=     55.8 hits/q=       16 dp/q=       2 us/q=     6567 results/q=0.0
+  warm tau=1 Bed+-tree  reads/q=     58.2 hits/q=       16 dp/q=       0 us/q=     7184 results/q=0.0
+  warm tau=2 scan       reads/q=   9657.0 hits/q=        0 dp/q=     714 us/q=   756075 results/q=1.0
+  warm tau=2 Bed-tree   reads/q=     74.3 hits/q=       17 dp/q=       9 us/q=     8500 results/q=1.0
+  warm tau=2 Bed+-tree  reads/q=     79.6 hits/q=       17 dp/q=       1 us/q=     8939 results/q=1.0
+  warm tau=3 scan       reads/q=   9657.0 hits/q=        0 dp/q=    1001 us/q=   753899 results/q=1.0
+  warm tau=3 Bed-tree   reads/q=    103.3 hits/q=       19 dp/q=      32 us/q=    12092 results/q=1.0
+  warm tau=3 Bed+-tree  reads/q=    112.6 hits/q=       18 dp/q=       1 us/q=    13415 results/q=1.0
+-- pool 8 MB (2048 pages)
+  built sig=0 pool=2048 pages in 3.06s  tree_pages=11133 heap_pages=9657 height=3 direct-io=on
+  built sig=64 pool=2048 pages in 3.36s  tree_pages=13129 heap_pages=9657 height=3 direct-io=on
+  cold tau=1 scan       reads/q=   9657.0 hits/q=        0 dp/q=     432 us/q=   742560 results/q=0.0
+  cold tau=1 Bed-tree   reads/q=     71.3 hits/q=        0 dp/q=       2 us/q=     7965 results/q=0.0
+  cold tau=1 Bed+-tree  reads/q=     74.3 hits/q=        0 dp/q=       0 us/q=     8265 results/q=0.0
+  cold tau=2 scan       reads/q=   9657.0 hits/q=        0 dp/q=     714 us/q=   750472 results/q=1.0
+  cold tau=2 Bed-tree   reads/q=     91.6 hits/q=        0 dp/q=       9 us/q=    10554 results/q=1.0
+  cold tau=2 Bed+-tree  reads/q=     96.8 hits/q=        0 dp/q=       1 us/q=    11287 results/q=1.0
+  cold tau=3 scan       reads/q=   9657.0 hits/q=        0 dp/q=    1001 us/q=   758485 results/q=1.0
+  cold tau=3 Bed-tree   reads/q=    122.3 hits/q=        0 dp/q=      32 us/q=    13620 results/q=1.0
+  cold tau=3 Bed+-tree  reads/q=    130.9 hits/q=        0 dp/q=       1 us/q=    15395 results/q=1.0
+  warm tau=1 scan       reads/q=   9657.0 hits/q=        0 dp/q=     432 us/q=   758056 results/q=0.0
+  warm tau=1 Bed-tree   reads/q=      0.0 hits/q=       71 dp/q=       2 us/q=      800 results/q=0.0
+  warm tau=1 Bed+-tree  reads/q=      0.0 hits/q=       74 dp/q=       0 us/q=      733 results/q=0.0
+  warm tau=2 scan       reads/q=   9657.0 hits/q=        0 dp/q=     714 us/q=   745574 results/q=1.0
+  warm tau=2 Bed-tree   reads/q=     63.2 hits/q=       28 dp/q=       9 us/q=     7002 results/q=1.0
+  warm tau=2 Bed+-tree  reads/q=     69.2 hits/q=       28 dp/q=       1 us/q=     8765 results/q=1.0
+  warm tau=3 scan       reads/q=   9657.0 hits/q=        0 dp/q=    1001 us/q=   747824 results/q=1.0
+  warm tau=3 Bed-tree   reads/q=     85.5 hits/q=       37 dp/q=   
